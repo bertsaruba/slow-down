@@ -14,7 +14,7 @@ log. Everything stays on the phone; there is no account and no network access.
 - Optional background tone during the meditation: a soft generated drone at 396, 432, 528 or
   639 Hz with its own volume. It fades in after the opening gong and out before the closing ones.
 - Optional ambient sounds under the session: Waves, Night, Campfire, Forest and Stream, in any
-  mix, with one volume. They are synthesised in `timer/Ambient.kt`, not recordings. The same
+  mix, with one volume and a Preview button. They are synthesised in `timer/Ambient.kt`, not recordings. The same
   picker is in Vagus Res(e)t.
 - Check out with how you feel afterwards (or skip).
 - The Progress tab shows sessions, total time, day streak, minutes over the last 7 days, how

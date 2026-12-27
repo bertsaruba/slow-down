@@ -30,6 +30,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meditationtimer.BreathViewModel
 import com.meditationtimer.breath.BreathPattern
@@ -54,7 +60,10 @@ import com.meditationtimer.breath.BreathSettings
 import com.meditationtimer.breath.BreathState
 import com.meditationtimer.breath.circleFraction
 import com.meditationtimer.breath.cyclesFor
+import com.meditationtimer.timer.AMBIENT_SAMPLE_RATE
 import com.meditationtimer.timer.Ambient
+import com.meditationtimer.timer.LoopingSound
+import com.meditationtimer.timer.ambientLoop
 import com.meditationtimer.timer.TONE_FREQUENCIES
 
 private const val SAFETY_TEXT =
@@ -202,7 +211,24 @@ fun AmbientPicker(
             FilterChip(selected = sound in selected, onClick = { onToggle(sound) }, label = { Text(sound.label) })
         }
     }
-    if (selected.isNotEmpty()) VolumeRow("Ambient volume", volume, onVolume)
+    if (selected.isEmpty()) return
+
+    // The preview plays the current mix; it follows changes and stops when this leaves the screen.
+    var previewing by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val player = remember { LoopingSound(scope) }
+    val currentVolume by rememberUpdatedState(volume)
+    LaunchedEffect(previewing, selected) {
+        if (previewing) player.start(AMBIENT_SAMPLE_RATE, currentVolume) { ambientLoop(selected) } else player.stopNow()
+    }
+    LaunchedEffect(volume) { player.setVolume(volume) }
+    DisposableEffect(Unit) { onDispose { player.stopNow() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { previewing = false }
+
+    VolumeRow("Ambient volume", volume, onVolume)
+    OutlinedButton(onClick = { previewing = !previewing }) {
+        Text(if (previewing) "■  Stop preview" else "▶  Preview")
+    }
 }
 
 @Composable

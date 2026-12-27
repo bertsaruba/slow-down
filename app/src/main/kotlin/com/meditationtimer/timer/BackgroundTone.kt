@@ -75,6 +75,14 @@ class LoopingSound(private val scope: CoroutineScope) {
         }
     }
 
+    /** Changes the volume of a sound that is already playing, without restarting it. */
+    fun setVolume(volumePercent: Int) {
+        val player = track ?: return
+        fade?.cancel()
+        level = volumePercent / 100f
+        runCatching { player.setVolume(level) }
+    }
+
     /** Fades out over a couple of seconds, then releases the player. */
     fun fadeOut() {
         val player = track ?: return
