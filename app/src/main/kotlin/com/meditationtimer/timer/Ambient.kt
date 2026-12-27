@@ -27,11 +27,12 @@ enum class Ambient(val label: String, internal val weight: Double) {
 
 const val AMBIENT_SAMPLE_RATE = 22_050
 private const val RATE = AMBIENT_SAMPLE_RATE
-private const val LOOP_SECONDS = 20
+const val AMBIENT_LOOP_SECONDS = 40
+private const val LOOP_SECONDS = AMBIENT_LOOP_SECONDS
 private const val CROSSFADE_SECONDS = 2
 
 /**
- * A 20-second loop of the chosen sounds mixed together. Everything is synthesised (filtered
+ * A 40-second loop of the chosen sounds mixed together. Everything is synthesised (filtered
  * noise plus small events such as chirps, crackles and bubbles), so no recordings are bundled.
  * The end is cross-faded into the beginning, so the loop has no audible seam.
  */
@@ -164,37 +165,90 @@ private fun fire(n: Int): DoubleArray {
     return out
 }
 
-/** Forest: wind in the leaves, with a few kinds of bird calling now and then. */
+/**
+ * Adds one bird syllable: a tone whose pitch follows [hzAt] (0..1 through the syllable), with a
+ * quick attack, a softer overtone, and a quieter delayed copy as the echo off the trees.
+ */
+private fun syllable(out: DoubleArray, start: Int, seconds: Double, amp: Double, hzAt: (Double) -> Double) {
+    val length = (seconds * RATE).toInt()
+    val echo = (0.09 * RATE).toInt()
+    var phase = 0.0
+    for (i in 0 until length) {
+        val u = i.toDouble() / length
+        phase += 2 * PI * hzAt(u) / RATE
+        val envelope = minOf(1.0, u / 0.12) * (1 - u).pow(1.5)
+        val sample = (sin(phase) + 0.22 * sin(2 * phase)) * envelope * amp
+        if (start + i < out.size) out[start + i] += sample
+        if (start + i + echo < out.size) out[start + i + echo] += sample * 0.22
+    }
+}
+
+/**
+ * Forest: a low breeze with leaves rustling in the gusts, and birds at different distances.
+ * The first version (plain sine notes in regular patterns over hissy wind) sounded artificial,
+ * so the calls now glide and warble, vary from one phrase to the next, and echo.
+ */
 private fun forest(n: Int): DoubleArray {
     val random = Random(14)
-    val a = LowPass(500.0)
-    val b = LowPass(500.0)
+    val breezeA = LowPass(350.0)
+    val breezeB = LowPass(350.0)
+    val leavesLow = LowPass(2500.0)
+    val leavesHigh = LowPass(6000.0)
     val out = DoubleArray(n) {
         val t = it.toDouble() / RATE
-        val gust = 0.5 + 0.3 * sin(2 * PI * t / 10) + 0.2 * sin(2 * PI * t / (20.0 / 3) + 1)
-        a.setCutoff(300 + 450 * gust)
-        b.setCutoff(300 + 450 * gust)
-        b.next(a.next(random.noise())) * (0.4 + 0.6 * gust) * 3
+        // Slow gusts whose periods fit the loop exactly.
+        val gust = (0.45 + 0.3 * sin(2 * PI * t / 20) + 0.25 * sin(2 * PI * t / 8 + 1)).coerceIn(0.0, 1.0)
+        val x = random.noise()
+        val breeze = breezeB.next(breezeA.next(x)) * 2.2 * (0.5 + 0.5 * gust)
+        val rustle = (leavesHigh.next(x) - leavesLow.next(x)) * 0.10 * gust.pow(3)
+        breeze + rustle
     }
     var at = 0
     while (true) {
-        at += random.gapSamples(perSecond = 0.45)
+        at += random.gapSamples(perSecond = 0.55)
         if (at >= n) break
-        val amp = 0.08 + random.nextDouble() * 0.14
+        // Distance: most birds are far off and faint, a few are near.
+        val amp = 0.015 + random.nextDouble().pow(2) * 0.11
         var t = at
-        when (random.nextInt(3)) {
-            0 -> repeat(2 + random.nextInt(4)) { // falling whistles
-                note(out, t, 0.09, 3200.0, 2400.0, amp)
-                t += (0.15 * RATE).toInt()
+        when (random.nextInt(5)) {
+            0 -> { // warbler: a run of quick arcs, each a little different
+                val base = 2800 + random.nextDouble() * 1400
+                repeat(4 + random.nextInt(5)) {
+                    val from = base * (0.85 + random.nextDouble() * 0.3)
+                    val peak = from * (1.15 + random.nextDouble() * 0.35)
+                    val seconds = 0.05 + random.nextDouble() * 0.07
+                    syllable(out, t, seconds, amp) { u -> from + (peak - from) * sin(PI * u) }
+                    t += ((seconds + 0.03 + random.nextDouble() * 0.06) * RATE).toInt()
+                }
             }
-            1 -> repeat(6 + random.nextInt(5)) { i -> // quick trill
-                val hz = 4200.0 + if (i % 2 == 0) 200 else -200
-                note(out, t, 0.04, hz, hz, amp * 0.8)
-                t += (0.055 * RATE).toInt()
+            1 -> { // two falling notes, repeated: high, low, high, low
+                val high = 3600 + random.nextDouble() * 600
+                repeat(2 + random.nextInt(3)) { i ->
+                    val from = if (i % 2 == 0) high else high * 0.78
+                    syllable(out, t, 0.11, amp) { u -> from * (1 - 0.18 * u) }
+                    t += ((0.2 + random.nextDouble() * 0.04) * RATE).toInt()
+                }
             }
-            else -> { // two-note call
-                note(out, t, 0.15, 3000.0, 3050.0, amp)
-                note(out, t + (0.2 * RATE).toInt(), 0.2, 2400.0, 2350.0, amp)
+            2 -> { // long trill: the pitch flutters quickly around a slowly falling note
+                val centre = 3200 + random.nextDouble() * 900
+                val flutter = 22 + random.nextDouble() * 10
+                val seconds = 0.5 + random.nextDouble() * 0.7
+                syllable(out, t, seconds, amp * 0.8) { u ->
+                    centre * (1 - 0.08 * u) + 350 * sin(2 * PI * flutter * u * seconds)
+                }
+            }
+            3 -> { // rising whistle, then a short answer
+                val from = 2200 + random.nextDouble() * 500
+                syllable(out, t, 0.28, amp) { u -> from * (1 + 0.45 * u * u) }
+                syllable(out, t + (0.38 * RATE).toInt(), 0.12, amp * 0.8) { u -> from * 1.5 * (1 - 0.1 * u) }
+            }
+            else -> { // dove: soft low coos
+                val low = 430 + random.nextDouble() * 80
+                val lengths = listOf(0.32, 0.22, 0.42)
+                for (seconds in lengths) {
+                    syllable(out, t, seconds, amp * 2.2) { u -> low * (1 + 0.06 * sin(PI * u)) }
+                    t += ((seconds + 0.12) * RATE).toInt()
+                }
             }
         }
     }

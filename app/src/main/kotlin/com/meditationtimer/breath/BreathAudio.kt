@@ -21,7 +21,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Everything audible in a breathing session. [prepare] does all the slow work (generating the
  * breath sounds, rendering the spoken words to clips) so that playing a cue later is immediate.
  */
-class BreathAudio(private val context: Context, breathVolume: Int, voiceVolume: Int) {
+class BreathAudio(
+    private val context: Context,
+    breathVolume: Int,
+    voiceVolume: Int,
+    private val voiceStyle: VoiceStyle,
+) {
 
     private val breathGain = breathVolume / 100f
     private val voiceGain = voiceVolume / 100f
@@ -103,7 +108,7 @@ class BreathAudio(private val context: Context, breathVolume: Int, voiceVolume: 
     }
 
     private suspend fun prepareVoice(words: List<String>): Boolean {
-        val dir = File(context.cacheDir, "voice-v2").apply { mkdirs() }
+        val dir = File(context.cacheDir, "voice-v3-${voiceStyle.name.lowercase()}").apply { mkdirs() }
         val files = words.associateWith { File(dir, "${it.lowercase()}.wav") }
         val missing = files.filterValues { !it.exists() }
         if (missing.isNotEmpty() && !synthesize(missing)) return false
@@ -135,9 +140,10 @@ class BreathAudio(private val context: Context, breathVolume: Int, voiceVolume: 
         try {
             if (ready.await() != TextToSpeech.SUCCESS) return false
             if (tts.setLanguage(Locale.US) < TextToSpeech.LANG_AVAILABLE) return false
-            // Lower and slower than the engine's default, which sounds thin and hurried.
-            tts.setPitch(0.82f)
-            tts.setSpeechRate(0.85f)
+            preferFemaleVoice(tts)
+            // Slow and a little low; the breathiness is added to the rendered clips afterwards.
+            tts.setPitch(0.9f)
+            tts.setSpeechRate(0.7f)
 
             val done = CompletableDeferred<Boolean>()
             val remaining = ConcurrentHashMap.newKeySet<String>().apply { addAll(targets.keys) }
@@ -169,7 +175,19 @@ class BreathAudio(private val context: Context, breathVolume: Int, voiceVolume: 
         }
     }
 
-    /** Applies [warmVoice] to a 16-bit PCM wav file in place; other formats are left alone. */
+    /** Picks an installed English voice that says it is female, if the engine names one. */
+    private fun preferFemaleVoice(tts: TextToSpeech) {
+        runCatching {
+            val voice = tts.voices.orEmpty()
+                .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
+                .filter { "notInstalled" !in it.features.orEmpty() && "female" in it.name.lowercase() }
+                .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == "US" }.thenByDescending { it.quality })
+                .firstOrNull()
+            if (voice != null) tts.voice = voice
+        }
+    }
+
+    /** Applies the chosen [voiceStyle] to a 16-bit PCM wav file in place; other formats are left alone. */
     private fun warmWavFile(file: File) {
         val bytes = file.readBytes()
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -191,7 +209,7 @@ class BreathAudio(private val context: Context, breathVolume: Int, voiceVolume: 
                 // Some engines leave the size field unset; trust the file length instead.
                 val count = (if (size <= 0 || body + size > bytes.size) bytes.size - body else size) / 2
                 val samples = ShortArray(count) { buffer.getShort(body + it * 2) }
-                warmVoice(samples, sampleRate).forEachIndexed { i, s -> buffer.putShort(body + i * 2, s) }
+                styleVoice(samples, sampleRate, voiceStyle).forEachIndexed { i, s -> buffer.putShort(body + i * 2, s) }
                 file.writeBytes(bytes)
                 return
             }

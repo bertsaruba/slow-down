@@ -2,9 +2,11 @@ package com.meditationtimer.breath
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 const val SAMPLE_RATE = 22_050
@@ -68,6 +70,61 @@ fun warmVoice(samples: ShortArray, sampleRate: Int): ShortArray {
     }
     val gain = samples.maxOf { abs(it.toInt()) } / out.maxOf { abs(it) }.coerceAtLeast(1.0)
     return ShortArray(samples.size) { (out[it] * gain).toInt().coerceIn(-32768, 32767).toShort() }
+}
+
+/**
+ * Turns a voice into a whisper with a noise vocoder: the voice is split into frequency bands,
+ * and each band's loudness over time shapes the same band of plain noise. The words stay, the
+ * pitch goes. [voiced] mixes some of the original (warmed) voice back in: 0 is a pure whisper,
+ * around 0.4 a soft, breathy voice.
+ */
+fun whisperVoice(samples: ShortArray, sampleRate: Int, voiced: Double): ShortArray {
+    if (samples.isEmpty()) return samples
+    val n = samples.size
+    val random = Random(7)
+    val noise = DoubleArray(n) { random.nextDouble() * 2 - 1 }
+    val whisper = DoubleArray(n)
+    val top = minOf(7000.0, sampleRate * 0.45)
+    val bands = 16
+    val follow = 1 - exp(-2 * PI * 40.0 / sampleRate)
+    for (band in 0 until bands) {
+        val centre = 250.0 * (top / 250.0).pow(band.toDouble() / (bands - 1))
+        val voiceBand = bandPass(DoubleArray(n) { samples[it].toDouble() }, centre, sampleRate)
+        val noiseBand = bandPass(noise, centre, sampleRate)
+        val noiseLevel = sqrt(noiseBand.sumOf { it * it } / n).coerceAtLeast(1e-9)
+        var envelope = 0.0
+        for (i in 0 until n) {
+            envelope += follow * (abs(voiceBand[i]) - envelope)
+            whisper[i] += noiseBand[i] / noiseLevel * envelope
+        }
+    }
+    val warm = warmVoice(samples, sampleRate)
+    fun level(x: DoubleArray) = sqrt(x.sumOf { it * it } / n).coerceAtLeast(1e-9)
+    val whisperGain = level(DoubleArray(n) { warm[it].toDouble() }) / level(whisper)
+    val mixed = DoubleArray(n) { voiced * warm[it] + (1 - voiced) * whisper[it] * whisperGain }
+    val gain = samples.maxOf { abs(it.toInt()) } / mixed.maxOf { abs(it) }.coerceAtLeast(1.0)
+    return ShortArray(n) { (mixed[it] * gain).toInt().coerceIn(-32768, 32767).toShort() }
+}
+
+/** A two-pole band-pass filter around [centreHz]. */
+private fun bandPass(x: DoubleArray, centreHz: Double, sampleRate: Int): DoubleArray {
+    val w = 2 * PI * centreHz / sampleRate
+    val alpha = sin(w) / (2 * 4.0)
+    val b0 = alpha / (1 + alpha)
+    val a1 = -2 * cos(w) / (1 + alpha)
+    val a2 = (1 - alpha) / (1 + alpha)
+    var x1 = 0.0; var x2 = 0.0; var y1 = 0.0; var y2 = 0.0
+    return DoubleArray(x.size) {
+        val y = b0 * (x[it] - x2) - a1 * y1 - a2 * y2
+        x2 = x1; x1 = x[it]; y2 = y1; y1 = y
+        y
+    }
+}
+
+fun styleVoice(samples: ShortArray, sampleRate: Int, style: VoiceStyle): ShortArray = when (style) {
+    VoiceStyle.NATURAL -> warmVoice(samples, sampleRate)
+    VoiceStyle.SOFT -> whisperVoice(samples, sampleRate, voiced = 0.4)
+    VoiceStyle.WHISPER -> whisperVoice(samples, sampleRate, voiced = 0.0)
 }
 
 /** A short, soft tone used at phase changes when no voice is available. */

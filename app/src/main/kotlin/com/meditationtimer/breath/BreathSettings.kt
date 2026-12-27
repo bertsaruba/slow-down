@@ -4,6 +4,13 @@ import android.content.SharedPreferences
 import com.meditationtimer.timer.Ambient
 import com.meditationtimer.timer.TONE_FREQUENCIES
 
+/** How the spoken cues sound. Stored by [name], so don't rename entries. */
+enum class VoiceStyle(val label: String) {
+    NATURAL("Natural"),
+    SOFT("Soft"),
+    WHISPER("Whisper"),
+}
+
 data class BreathSettings(
     val inS: Int = 4,
     val holdInS: Int = 4,
@@ -20,6 +27,7 @@ data class BreathSettings(
     val toneVolume: Int = 30,
     val ambient: Set<Ambient> = emptySet(),
     val ambientVolume: Int = 40,
+    val voiceStyle: VoiceStyle = VoiceStyle.SOFT,
 ) {
     val pattern: BreathPattern get() = BreathPattern(inS, holdInS, outS, holdOutS)
 
@@ -66,6 +74,7 @@ class BreathSettingsStore(private val prefs: SharedPreferences) {
             toneVolume = prefs.getInt("toneVolume", d.toneVolume),
             ambient = Ambient.parse(prefs.getString("ambient", "")),
             ambientVolume = prefs.getInt("ambientVolume", d.ambientVolume),
+            voiceStyle = VoiceStyle.entries.firstOrNull { it.name == prefs.getString("voiceStyle", null) } ?: d.voiceStyle,
         ).clamped()
     }
 
@@ -86,6 +95,7 @@ class BreathSettingsStore(private val prefs: SharedPreferences) {
             .putInt("toneVolume", s.toneVolume)
             .putString("ambient", Ambient.format(s.ambient))
             .putInt("ambientVolume", s.ambientVolume)
+            .putString("voiceStyle", s.voiceStyle.name)
             .apply()
     }
 

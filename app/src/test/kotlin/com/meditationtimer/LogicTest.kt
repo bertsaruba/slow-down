@@ -3,6 +3,7 @@ package com.meditationtimer
 import com.meditationtimer.data.Mood
 import com.meditationtimer.data.SessionEntity
 import com.meditationtimer.data.computeStats
+import com.meditationtimer.timer.AMBIENT_LOOP_SECONDS
 import com.meditationtimer.timer.AMBIENT_SAMPLE_RATE
 import com.meditationtimer.timer.Ambient
 import com.meditationtimer.timer.TONE_FREQUENCIES
@@ -86,14 +87,14 @@ class LogicTest {
         val choices = Ambient.entries.map { setOf(it) } + listOf(Ambient.entries.toSet())
         for (choice in choices) {
             val loop = ambientLoop(choice)
-            assertEquals(20 * AMBIENT_SAMPLE_RATE, loop.size)
+            assertEquals(AMBIENT_LOOP_SECONDS * AMBIENT_SAMPLE_RATE, loop.size)
             val peak = loop.maxOf { abs(it.toInt()) }
             assertTrue("$choice too quiet", peak > 6_000)
             assertTrue("$choice clips", peak < Short.MAX_VALUE)
             val largestStep = (1 until loop.size).maxOf { abs(loop[it] - loop[it - 1]) }
             assertTrue("$choice has a seam", abs(loop[0] - loop[loop.size - 1]) <= largestStep)
             // Sound all the way through: no second of the loop is silent.
-            for (second in 0 until 20) {
+            for (second in 0 until AMBIENT_LOOP_SECONDS) {
                 val slice = loop.slice(second * AMBIENT_SAMPLE_RATE until (second + 1) * AMBIENT_SAMPLE_RATE)
                 assertTrue("$choice silent at $second s", slice.maxOf { abs(it.toInt()) } > 300)
             }

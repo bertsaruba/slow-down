@@ -107,7 +107,7 @@ class BreathService : Service() {
 
         job = scope.launch {
             BreathSession.state.value = BreathState.Preparing
-            val player = BreathAudio(this@BreathService, settings.breathVolume, settings.voiceVolume).also { audio = it }
+            val player = BreathAudio(this@BreathService, settings.breathVolume, settings.voiceVolume, settings.voiceStyle).also { audio = it }
             val words = cues.filterIsInstance<Cue.Speak>().map { it.word }.distinct() +
                 if (settings.spokenCues) listOf("Rest") else emptyList()
             player.prepare(pattern, words)

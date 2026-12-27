@@ -14,7 +14,7 @@ log. Everything stays on the phone; there is no account and no network access.
 - Optional background tone during the meditation: a soft generated drone at 396, 432, 528 or
   639 Hz with its own volume. It fades in after the opening gong and out before the closing ones.
 - Optional ambient sounds under the session: Waves, Night, Campfire, Forest and Stream, in any
-  mix, with one volume and a Preview button. They are synthesised in `timer/Ambient.kt`, not recordings. The same
+  mix, with one volume and a Preview button (the background tone has one too). They are synthesised in `timer/Ambient.kt`, not recordings. The same
   picker is in Vagus Res(e)t.
 - Check out with how you feel afterwards (or skip).
 - The Progress tab shows sessions, total time, day streak, minutes over the last 7 days, how
@@ -42,8 +42,8 @@ How it works (`breath/`): `BreathPattern.kt` is pure logic. Phase, second, circl
 cue schedule are all computed from elapsed time on one monotonic clock (`BreathRun`), by both the
 service and the screen, so they cannot drift apart. `BreathSounds.kt` generates the breath noise
 at exactly the phase length (kept low and low-passed so it is soft, not hissy). `BreathAudio.kt` renders the words with the phone's text-to-speech
-into clips before the session starts, at a lower pitch and with the top end rolled off for a
-warmer voice, and plays them with `SoundPool`; without text-to-speech a
+into clips before the session starts, slow and a little low, then shapes them to the chosen voice style (Natural, Soft or Whisper;
+the last two use a noise vocoder in `BreathSounds.kt` to add breath), and plays them with `SoundPool`; without text-to-speech a
 soft tone marks each phase change instead. `BreathService.kt` runs the session in the foreground.
 
 ## Build

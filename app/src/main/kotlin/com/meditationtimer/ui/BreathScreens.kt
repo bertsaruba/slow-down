@@ -58,12 +58,15 @@ import com.meditationtimer.breath.BreathPattern
 import com.meditationtimer.breath.BreathRun
 import com.meditationtimer.breath.BreathSettings
 import com.meditationtimer.breath.BreathState
+import com.meditationtimer.breath.VoiceStyle
 import com.meditationtimer.breath.circleFraction
 import com.meditationtimer.breath.cyclesFor
 import com.meditationtimer.timer.AMBIENT_SAMPLE_RATE
 import com.meditationtimer.timer.Ambient
 import com.meditationtimer.timer.LoopingSound
+import com.meditationtimer.timer.TONE_SAMPLE_RATE
 import com.meditationtimer.timer.ambientLoop
+import com.meditationtimer.timer.toneLoop
 import com.meditationtimer.timer.TONE_FREQUENCIES
 
 private const val SAFETY_TEXT =
@@ -137,6 +140,18 @@ fun BreathSetupScreen(viewModel: BreathViewModel) {
             SwitchRow("Spoken counts", settings.spokenCounts) { v -> viewModel.update { it.copy(spokenCounts = v) } }
             VolumeRow("Breath sound volume", settings.breathVolume) { v -> viewModel.update { it.copy(breathVolume = v) } }
             VolumeRow("Voice volume", settings.voiceVolume) { v -> viewModel.update { it.copy(voiceVolume = v) } }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Voice", Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VoiceStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = settings.voiceStyle == style,
+                            onClick = { viewModel.update { it.copy(voiceStyle = style) } },
+                            label = { Text(style.label) },
+                        )
+                    }
+                }
+            }
             SwitchRow("Vibrate on phase change", settings.vibrate) { v -> viewModel.update { it.copy(vibrate = v) } }
         }
 
@@ -152,18 +167,12 @@ fun BreathSetupScreen(viewModel: BreathViewModel) {
         }
 
         Section("Background tone") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf(0) + TONE_FREQUENCIES).forEach { hz ->
-                    FilterChip(
-                        selected = settings.toneHz == hz,
-                        onClick = { viewModel.update { it.copy(toneHz = hz) } },
-                        label = { Text(if (hz == 0) "Off" else "$hz Hz") },
-                    )
-                }
-            }
-            if (settings.toneHz != 0) {
-                VolumeRow("Tone volume", settings.toneVolume) { v -> viewModel.update { it.copy(toneVolume = v) } }
-            }
+            TonePicker(
+                toneHz = settings.toneHz,
+                volume = settings.toneVolume,
+                onHz = { hz -> viewModel.update { it.copy(toneHz = hz) } },
+                onVolume = { v -> viewModel.update { it.copy(toneVolume = v) } },
+            )
         }
 
         Button(
@@ -212,20 +221,44 @@ fun AmbientPicker(
         }
     }
     if (selected.isEmpty()) return
+    VolumeRow("Ambient volume", volume, onVolume)
+    PreviewButton(key = selected, volume = volume, sampleRate = AMBIENT_SAMPLE_RATE) { ambientLoop(selected) }
+}
 
-    // The preview plays the current mix; it follows changes and stops when this leaves the screen.
+/** Chips to choose the background tone (or none), with its volume. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TonePicker(toneHz: Int, volume: Int, onHz: (Int) -> Unit, onVolume: (Int) -> Unit, centered: Boolean = false) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (centered) Alignment.CenterHorizontally else Alignment.Start),
+    ) {
+        (listOf(0) + TONE_FREQUENCIES).forEach { hz ->
+            FilterChip(selected = toneHz == hz, onClick = { onHz(hz) }, label = { Text(if (hz == 0) "Off" else "$hz Hz") })
+        }
+    }
+    if (toneHz == 0) return
+    VolumeRow("Tone volume", volume, onVolume)
+    PreviewButton(key = toneHz, volume = volume, sampleRate = TONE_SAMPLE_RATE) { toneLoop(toneHz) }
+}
+
+/**
+ * Plays a generated loop while switched on. It follows changes to [key] (what is selected) and
+ * to [volume], and stops when it leaves the screen or the app goes to the background.
+ */
+@Composable
+private fun PreviewButton(key: Any, volume: Int, sampleRate: Int, generate: () -> ShortArray) {
     var previewing by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val player = remember { LoopingSound(scope) }
     val currentVolume by rememberUpdatedState(volume)
-    LaunchedEffect(previewing, selected) {
-        if (previewing) player.start(AMBIENT_SAMPLE_RATE, currentVolume) { ambientLoop(selected) } else player.stopNow()
+    val currentGenerate by rememberUpdatedState(generate)
+    LaunchedEffect(previewing, key) {
+        if (previewing) player.start(sampleRate, currentVolume) { currentGenerate() } else player.stopNow()
     }
     LaunchedEffect(volume) { player.setVolume(volume) }
     DisposableEffect(Unit) { onDispose { player.stopNow() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { previewing = false }
 
-    VolumeRow("Ambient volume", volume, onVolume)
     OutlinedButton(onClick = { previewing = !previewing }) {
         Text(if (previewing) "■  Stop preview" else "▶  Preview")
     }

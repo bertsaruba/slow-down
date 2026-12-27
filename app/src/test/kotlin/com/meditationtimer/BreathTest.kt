@@ -13,6 +13,7 @@ import com.meditationtimer.breath.circleFraction
 import com.meditationtimer.breath.cueSchedule
 import com.meditationtimer.breath.cyclesFor
 import com.meditationtimer.breath.warmVoice
+import com.meditationtimer.breath.whisperVoice
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.abs
@@ -62,13 +63,13 @@ class BreathTest {
     }
 
     @Test
-    fun `hold is announced half a second early so the count starts on the first second`() {
+    fun `hold is announced just before the hold so the count starts on the first second`() {
         val spoken = cueSchedule(reset, spokenCues = true, spokenCounts = true)
             .filterIsInstance<Cue.Speak>().map { it.atMs to it.word }
         assertEquals(
             listOf(
-                0L to "In", 3_500L to "Hold", 4_000L to "1", 5_000L to "2", 6_000L to "3", 7_000L to "4",
-                8_000L to "Out", 13_500L to "Hold", 14_000L to "1", 15_000L to "2", 16_000L to "3", 17_000L to "4",
+                0L to "In", 3_300L to "Hold", 4_000L to "1", 5_000L to "2", 6_000L to "3", 7_000L to "4",
+                8_000L to "Out", 13_300L to "Hold", 14_000L to "1", 15_000L to "2", 16_000L to "3", 17_000L to "4",
             ),
             spoken,
         )
@@ -159,6 +160,36 @@ class BreathTest {
     }
 
     @Test
+    fun `whisper follows the loudness of the voice but drops its pitch`() {
+        val rate = 22_050
+        // Half a second of silence, then half a second of a steady 220 Hz "voice" with overtones.
+        val voice = ShortArray(rate) {
+            if (it < rate / 2) 0
+            else (6_000 * (sin(2 * PI * 220 * it / rate) + sin(2 * PI * 880 * it / rate) + sin(2 * PI * 2_200 * it / rate))).toInt().toShort()
+        }
+        fun level(samples: ShortArray, from: Int, to: Int) =
+            kotlin.math.sqrt(samples.slice(from until to).sumOf { it.toDouble() * it } / (to - from))
+        fun strength(samples: ShortArray, hz: Int): Double {
+            var re = 0.0
+            var im = 0.0
+            for (i in rate / 2 until rate) {
+                re += samples[i] * sin(2 * PI * hz * i / rate)
+                im += samples[i] * kotlin.math.cos(2 * PI * hz * i / rate)
+            }
+            return kotlin.math.hypot(re, im)
+        }
+
+        val whisper = whisperVoice(voice, rate, voiced = 0.0)
+        assertEquals(voice.size, whisper.size)
+        assertTrue(level(whisper, 0, rate / 2 - 1_000) < 50)
+        assertTrue(level(whisper, rate / 2 + 2_000, rate) > 1_500)
+        // The clear 880 Hz overtone of the voice is no longer a pure tone in the whisper.
+        assertTrue(strength(whisper, 880) < strength(voice, 880) / 4)
+        // A soft voice keeps more of it than a pure whisper does.
+        assertTrue(strength(whisperVoice(voice, rate, voiced = 0.4), 880) > strength(whisper, 880))
+    }
+
+    @Test
     fun `settings survive an app restart`() {
         val disk = FakePrefs()
         val changed = BreathSettings(
@@ -166,6 +197,7 @@ class BreathTest {
             spokenCues = false, spokenCounts = false, breathVolume = 35, voiceVolume = 100, vibrate = true,
             toneHz = 528, toneVolume = 45,
             ambient = setOf(com.meditationtimer.timer.Ambient.WAVES, com.meditationtimer.timer.Ambient.FOREST), ambientVolume = 65,
+            voiceStyle = com.meditationtimer.breath.VoiceStyle.WHISPER,
         )
         BreathSettingsStore(disk).apply {
             save(changed)

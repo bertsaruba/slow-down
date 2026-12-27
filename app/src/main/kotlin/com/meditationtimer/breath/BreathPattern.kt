@@ -105,7 +105,7 @@ sealed interface Cue {
 }
 
 /** How long before a hold "Hold" is spoken when counting, so that "1" lands on the first second. */
-const val HOLD_LEAD_MS = 500L
+const val HOLD_LEAD_MS = 700L
 
 fun cueSchedule(pattern: BreathPattern, spokenCues: Boolean, spokenCounts: Boolean): List<Cue> {
     val cues = mutableListOf<Cue>()
